@@ -7,65 +7,111 @@
 *@
 
 @inject PopupNotificationService PopupNotificationService
+@implements IDisposable
 
-@using System.Timers
+@*
+    A toast under the title bar. It grows with its text instead of holding a
+    fixed height, so a message of two or three sentences stays inside it. It
+    stays put while the page scrolls, waits while the pointer is over it, so a
+    long message can be read to the end, and closes with its own button.
+*@
 
 <style>
-    .popup-frame {
-        position: absolute;
-        margin-top: 50px;
-        margin-left: auto;
-        margin-right: auto;
-        left: 0;
-        right: 0;
+    .da-toast {
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        top: calc(62px + var(--da-safe-area-top, 0px));
         z-index: 10050;
-        height: 150px;
-        background-color: var(--s1);
-        box-shadow: 0 2px 10px rgba(255, 255, 255, 0.1);
+        width: min(440px, calc(100% - 32px));
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 12px 12px 12px 14px;
+        background: var(--s1);
         color: var(--t1);
-        padding:10px;
-        border-radius:5px;
-        text-align: center;
+        border: 1px solid var(--b1);
+        border-left: 4px solid var(--ok);
+        border-radius: 8px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+        animation: da-toast-in 0.18s ease-out;
     }
 
-    .popup-frame-width {
-        width: 350px;
+    /* On Windows the bar sits under the 32px drag strip. */
+    .da-toast-win { top: 94px; }
+
+    .da-toast-failure { border-left-color: var(--danger); }
+
+    .da-toast-icon { flex: none; display: inline-flex; margin-top: 1px; }
+
+    .da-toast-body { flex: 1; min-width: 0; }
+
+    .da-toast-title {
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.3;
     }
 
-    @@media screen and (max-width: 768px) {
-        .popup-frame-width {
-            width: 90%;
-        }
+    .da-toast-message {
+        margin-top: 3px;
+        font-size: 13.5px;
+        line-height: 1.45;
+        color: var(--t2);
+        overflow-wrap: anywhere;
     }
 
-    .popup-title {
-        font-size: 28px;
-        font-weight:600;
-        margin-bottom: 10px;
+    .da-toast .da-ib { flex: none; width: 28px; height: 28px; margin: -4px -4px 0 0; }
+
+    @@keyframes da-toast-in {
+        from { opacity: 0; transform: translate(-50%, -6px); }
+        to   { opacity: 1; transform: translate(-50%, 0); }
     }
 
-    .popup-message {
-        font-size: 20px;
+    @@media (prefers-reduced-motion: reduce) {
+        .da-toast { animation: none; }
     }
 </style>
 
-<div class="popup-frame popup-frame-width" style="@(_showModal ? "display:block;" : "display:none;")">
-    @* The icon sized to the 28px title it sits in, and tinted from a token.
-       The confirmation takes --ok, the palette's positive. *@
-    @if (Type == PopupNotificationService.Type.FAILURE) {
-        <div class="popup-title"><DaIcon Name="error" Size="26" Class="da-i-danger" />&nbsp;@Title</div>
-    } else {
-        <div class="popup-title"><DaIcon Name="check-circle" Size="26" style="color:var(--ok);" />&nbsp;@Title</div>
-    }
-    <div class="popup-message">@Message</div>
-</div>
+@if (_visible)
+{
+    bool failure = _type == PopupNotificationService.Type.FAILURE;
+    <div class="da-toast @(failure ? "da-toast-failure" : "") @(OperatingSystem.IsWindows() ? "da-toast-win" : "")"
+         role="@(failure ? "alert" : "status")" aria-live="@(failure ? "assertive" : "polite")"
+         @onmouseenter="PauseTimer" @onmouseleave="ResumeTimer">
+        <span class="da-toast-icon">
+            @if (failure)
+            {
+                <DaIcon Name="error" Size="20" Class="da-i-danger" />
+            }
+            else
+            {
+                <DaIcon Name="check-circle" Size="20" style="color:var(--ok);" />
+            }
+        </span>
+        <div class="da-toast-body">
+            <div class="da-toast-title">@_title</div>
+            @if (!string.IsNullOrWhiteSpace(_message))
+            {
+                <div class="da-toast-message">@_message</div>
+            }
+        </div>
+        <button type="button" class="da-ib" title="Close" aria-label="Close" @onclick="Hide">
+            <DaIcon Name="close" Size="14" />
+        </button>
+    </div>
+}
 
 @code {
-    private bool _showModal = false;
-    private string Title { get; set; } = string.Empty;
-    private string Message { get; set; } = string.Empty;
-    private PopupNotificationService.Type Type { get; set; }
-    private Timer _timer = new Timer(3000);
+    private bool _visible;
+    private string _title = string.Empty;
+    private string _message = string.Empty;
+    private PopupNotificationService.Type _type;
+    private int _durationMs;
+
+    // One countdown at a time: a new notification, the pointer arriving or the
+    // close button cancels the one running, so an older timer can never hide a
+    // newer notification early.
+    private CancellationTokenSource? _countdown;
 
     protected override void OnInitialized()
     {
@@ -75,35 +121,49 @@
 
     private void Show(string title, string message, PopupNotificationService.Type type, int durationMs)
     {
-        Title = title;
-        Message = message;
-        Type = type;
-        _showModal = true;
-        _timer = new Timer(durationMs);
-        _timer.Elapsed += OnTimerEvent;
-        _timer.Enabled = true;
-        StateHasChanged();
+        _title = title;
+        _message = message;
+        _type = type;
+        _durationMs = Math.Max(1500, durationMs);
+        _visible = true;
+        StartCountdown(_durationMs);
+        InvokeAsync(StateHasChanged);
     }
 
-    private void OnTimerEvent(object? source, ElapsedEventArgs e)
+    private void StartCountdown(int ms)
     {
-        _timer.Enabled = false;
+        _countdown?.Cancel();
+        var cts = new CancellationTokenSource();
+        _countdown = cts;
+        _ = HideAfterAsync(ms, cts.Token);
+    }
+
+    private async Task HideAfterAsync(int ms, CancellationToken ct)
+    {
+        try { await Task.Delay(ms, ct); }
+        catch (TaskCanceledException) { return; }
         Hide();
+    }
+
+    private void PauseTimer() => _countdown?.Cancel();
+
+    // Leaving the toast gives a moment to finish reading, not the full duration again.
+    private void ResumeTimer()
+    {
+        if (_visible) StartCountdown(Math.Min(_durationMs, 2500));
     }
 
     private void Hide()
     {
-        _showModal = false;
-        InvokeAsync(() => StateHasChanged());
-    }
-
-    private void Close()
-    {
-        PopupNotificationService.Close();
+        _countdown?.Cancel();
+        _countdown = null;
+        _visible = false;
+        InvokeAsync(StateHasChanged);
     }
 
     public void Dispose()
     {
+        _countdown?.Cancel();
         PopupNotificationService.OnShow -= Show;
         PopupNotificationService.OnClose -= Hide;
     }

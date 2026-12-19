@@ -1,76 +1,52 @@
 # Release notes
 
-Fifth release of DiceAudio. From now on, DiceAudio installs its own updates: when a new version is out, it
-shows what is new and installs it for you, right away or when you close the app. This version is the last
-one to install by hand, from the ZIP as before. It also makes scenarios quicker to build, with items you
-can duplicate and drag from one scenario to another.
+Sixth release of DiceAudio. It makes scenes and scenarios easier to reuse: a whole scenario can be saved
+to the catalogue and added to any scenario group, a scene can play another scene as one of its layers,
+and the steps of a linear scene can now repeat in a loop.
 
 ### New
 
-- **Automatic updates**
-  When a new version is out, a window shows its release notes with three choices. Update now saves your
-  data, closes DiceAudio, installs the new version and opens it again, in a few seconds. Postpone until
-  closing downloads it in the background and installs it when you close DiceAudio, which is handy in the
-  middle of a session. Later closes the window; the update stays available in Settings, in the Updates
-  section. Before anything is installed, DiceAudio checks that the download is complete and carries the
-  same signature as the version you use, and it puts the previous version back if anything goes wrong.
-  Your data is never touched.
+- **Save a scenario to the catalogue**
+  The bookmark button of a scenario saves a copy of it to the catalogue, in the new Scenarios tab. In any
+  scenario group, Add from catalogue opens a window where you search and pick a saved scenario; the group
+  gets its own copy, so editing it never changes the saved scenario, nor the reverse. In the catalogue, a
+  saved scenario can be renamed, filed in a category, exported or deleted.
 
-- **Duplicate a scenario item**
-  The Duplicate button on a scenario item places a copy right after it, with "(copy)" after its name.
+- **The Scenes page becomes the Catalogue**
+  The page is renamed Catalogue and has two tabs: Scenes, as before, and Scenarios, for the saved
+  scenarios.
 
-- **Drag scenario items between scenarios**
-  An item can now be dragged from one scenario to another scenario of the same group, as well as within
-  its own scenario.
+- **A scene as a layer of another scene**
+  A layer can now play a whole scene, chosen from the catalogue or from the local scenes of the group.
+  The steps of the scene that contains it start, stop and fade it like any other layer, and choose which
+  of its steps or contexts it plays. A new action, Change step or context, moves it to another step or
+  context while it plays. In a contextual scene, each context says whether it plays, how loud, and on
+  which of its steps or contexts. Since it is the same scene and not a copy, changes made to it apply
+  everywhere it is used. DiceAudio does not let a scene play inside itself.
 
-- **Rename an audio item**
-  A pencil button on each audio item in the Explorer renames it in place. Only the name shown in
-  DiceAudio changes: the file on disk keeps its own name, and the scenes and scenarios that use the item
-  are not affected.
-
-- **Pinned audio items in the audio picker**
-  While you look for the right sound, the pin on an item keeps it in a Pinned tab, so you can make your
-  final choice among a few candidates. Each scenario group keeps its own pinned items until you close
-  DiceAudio. Picking an item straight away works as before.
-
-- **Sound effects in the Trilium widget**
-  The widget now shows the sound effects of the selected scenario item, and plays each one with a click.
-  To use them, copy the new widget files into Trilium, as described in the README of the widget.
+- **Loops in linear scenes**
+  A new action, Go back to a step, takes the scene back to a step above, or to the same step, after the
+  delay you choose. It can repeat a set number of times, after which the step carries on normally, or
+  until you move on or stop the scene. The layers that are still playing when the scene comes back keep
+  playing instead of starting over, so an ambience runs on without a break.
 
 ### Improvements
 
-- **A new scenario item takes the name of what it plays**
-  As long as you have not named it yourself, a new item is named after the music, the ambiance or the
-  scene you choose for it, instead of keeping "Default item".
+- **Clearer notifications**
+  A notification now grows with its text instead of cutting it, stays in view under the title bar, has
+  a button to close it, and stays open while the pointer is over it.
 
-- **New items stay in view**
-  Adding an item to a scenario that is wider than the window scrolls the row, so the new item and the
-  New item button stay visible.
-
-- **Back and Forward in the audio picker**
-  The audio picker has the same Back and Forward buttons as the Explorer.
-
-- **A home icon in the folder paths**
-  The top of the folder paths in the Explorer, the audio picker and the Move to folder windows shows a
-  home icon instead of the word "Root".
+- **A warning before deleting a scene that another scene plays**
+  If a scene is used as a layer elsewhere, DiceAudio names the scenes concerned and asks for
+  confirmation, since those layers would then stay silent.
 
 ### Fixed
 
-- **Going back to an earlier step of a linear scene**
-  Every layer was cut at once, so the fade-outs of that step had nothing left to fade. The layers now keep
-  playing and fade as the step says, which makes going back and forth between two steps smooth.
+- **Notifications closing too early**
+  When two notifications followed each other quickly, the second one could disappear almost at once.
 
-- **A new scenario group created in a collection**
-  The group was filed in the collection, but leaving it brought you back to the list of collections, where
-  it seemed to be missing. Leaving a scenario group now returns to its collection.
+### Please note
 
-- **Long audio names in the scene editor**
-  A long name covered the Settings and Delete buttons of its layer. It is now cut short, and the full
-  name shows when you hover over it.
-
-- **The playback cursor of a scenario item**
-  On a computer set to a language that writes decimals with a comma, such as French, the cursor moved as
-  if every track were 100 seconds long.
-
-- **The license in the welcome window**
-  It named the Apache 2.0 license. DiceAudio is published under the GPL-3.0-or-later license.
+Once you use saved scenarios, scene layers or loops, the data files that contain them cannot be read by
+an earlier version of DiceAudio. If you use DiceAudio on several computers with a shared data folder,
+please update all of them to this version.

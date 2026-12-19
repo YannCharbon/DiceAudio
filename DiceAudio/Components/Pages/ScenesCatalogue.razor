@@ -21,12 +21,58 @@
         border-bottom: 1px solid var(--b1);
         padding: 14px 4px 4px 4px; margin: 4px 8px;
     }
+
+    /* The two halves of the catalogue, drawn as the tabs of a scenario group. */
+    .cat-tabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid var(--b1);
+        margin-bottom: 14px;
+    }
+    .cat-tab {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 16px;
+        font-size: 14px;
+        color: #9a9ab5;
+        border: 1px solid transparent;
+        border-bottom: none;
+        border-radius: 8px 8px 0 0;
+        cursor: pointer;
+        user-select: none;
+        transition: background 0.15s, color 0.15s;
+    }
+    .cat-tab:hover { background: #1a1a30; color: #d0d0e5; }
+    .cat-tab-active {
+        background: #12121f;
+        border-color: #2a2a4a;
+        color: #23a6d5;
+        font-weight: bold;
+        margin-bottom: -1px;
+    }
 </style>
 
-<h3>Scenes</h3>
+<h3>Catalogue</h3>
+
+<div class="cat-tabs">
+    <div class="cat-tab @(_tab == CatalogueTab.Scenes ? "cat-tab-active" : "")"
+         @onclick="() => _tab = CatalogueTab.Scenes">
+        <DaIcon Name="movie" Size="18" />
+        Scenes (@DAService.Scenes.Count)
+    </div>
+    <div class="cat-tab @(_tab == CatalogueTab.Scenarios ? "cat-tab-active" : "")"
+         @onclick="() => _tab = CatalogueTab.Scenarios">
+        <DaIcon Name="playlist" Size="18" />
+        Scenarios (@SavedScenarios.Count)
+    </div>
+</div>
+
+@if (_tab == CatalogueTab.Scenes)
+{
 <p class="da-sub" style="margin-bottom:14px;">
     Layered soundscapes — ambiences, music and sound effects driven by steps you trigger live.
-    Scenes from this catalogue can be copied into scenarios.
+    Scenes from this catalogue can be copied into scenarios, or played as a layer of another scene.
 </p>
 
 <div class="da-irow da-irow-wrap" style="gap:10px; margin-bottom:10px;">
@@ -123,8 +169,89 @@
         }
     </div>
 }
+}
+else
+{
+    <p class="da-sub" style="margin-bottom:14px;">
+        Whole scenarios saved from your scenario groups, to reuse in any of them. Adding one to a
+        group gives that group its own copy: editing the copy never changes the saved scenario,
+        and editing the saved scenario never changes the copies.
+    </p>
+
+    @if (SavedScenarios.Count == 0)
+    {
+        <p style="color:grey; padding:20px;">
+            No saved scenario yet. To save one, open a scenario group and press the bookmark button
+            of the scenario. You can then add it to any group with “Add from catalogue”.
+        </p>
+    }
+
+    @foreach (var category in SavedScenarios
+        .GroupBy(p => string.IsNullOrWhiteSpace(p.Category) ? "(uncategorized)" : p.Category)
+        .OrderBy(g => g.Key))
+    {
+        <div class="scn-cat-header">@category.Key</div>
+        <div class="row">
+            @foreach (var saved in category)
+            {
+                var p = saved;
+                var scenario = p.ToScenario();
+                <div class="col col-md-5 da-strip" style="margin:10px;">
+                    <div class="da-icon">
+                        <DaIcon Name="playlist" Size="24" />
+                    </div>
+                    <div class="da-strip-body">
+                        @if (_editing == p)
+                        {
+                            <div class="da-irow da-irow-wrap" style="gap:8px;">
+                                <label class="da-field" style="max-width:220px;">
+                                    <span class="da-flabel">Name</span>
+                                    <input class="da-inp" type="text" spellcheck="false" @ref="_nameInput"
+                                           @bind="p.Name" @bind:event="oninput" />
+                                </label>
+                                <label class="da-field" style="max-width:160px;">
+                                    <span class="da-flabel">Category</span>
+                                    <input class="da-inp" type="text" spellcheck="false" placeholder="e.g. Town, Combat"
+                                           @bind="p.Category" @bind:event="oninput" />
+                                </label>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="da-strip-name">@p.Name</div>
+                        }
+                        <div class="da-meta">@ScenarioSummary(scenario)</div>
+                    </div>
+                    @if (_editing == p)
+                    {
+                        <button type="button" class="da-ib" title="Done" aria-label="Done"
+                                @onclick="StopEditing">
+                            <DaIcon Name="check" Size="18" />
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="da-ib" title="Rename or change the category"
+                                aria-label="Rename or change the category" @onclick="() => StartEditing(p)">
+                            <DaIcon Name="edit" Size="18" />
+                        </button>
+                    }
+                    <button type="button" class="da-ib" title="Export" aria-label="Export"
+                            @onclick="() => Exports.ExportPreset(p)">
+                        <DaIcon Name="upload" Size="18" />
+                    </button>
+                    <button type="button" class="da-ib da-danger" title="Delete" aria-label="Delete"
+                            @onclick="() => DeleteSavedScenario(p)">
+                        <DaIcon Name="delete" Size="18" />
+                    </button>
+                </div>
+            }
+        </div>
+    }
+}
 
 <SceneEditor @ref="_editor" OnClose="OnEditorClosed" />
+<DaConfirm @ref="_confirm" Destructive="true" />
 
 @code {
     private SceneEditor? _editor;
@@ -134,14 +261,77 @@
     /// page is up. Guarded so a re-render cannot create a second one.
     [SupplyParameterFromQuery(Name = "new")] public bool StartNew { get; set; }
 
+    /// /scenes?tab=scenarios opens the catalogue on its saved scenarios.
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+
+    private enum CatalogueTab { Scenes, Scenarios }
+    private CatalogueTab _tab = CatalogueTab.Scenes;
+
+    private DaConfirm? _confirm;
+
     private bool _startNewHandled;
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override void OnInitialized()
     {
+        if (string.Equals(Tab, "scenarios", StringComparison.OrdinalIgnoreCase))
+            _tab = CatalogueTab.Scenarios;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusName)
+        {
+            _focusName = false;
+            await _nameInput.FocusAsync();
+        }
+
         if (!firstRender || !StartNew || _startNewHandled) return;
         _startNewHandled = true;
         CreateScene();
         StateHasChanged();
+    }
+
+    // ── Saved scenarios ─────────────────────────────────────────────────────
+
+    /// Saved scenarios are kept with the presets, as presets of the Scenario kind.
+    private List<DAPreset> SavedScenarios =>
+        DAService.Presets.Where(p => p.Kind == DAPresetKind.Scenario).ToList();
+
+    private DAPreset? _editing;
+    private ElementReference _nameInput;
+    private bool _focusName;
+
+    void StartEditing(DAPreset preset)
+    {
+        _editing = preset;
+        _focusName = true;
+    }
+
+    async Task StopEditing()
+    {
+        if (_editing != null)
+        {
+            _editing.Name = _editing.Name.Trim();
+            _editing.Category = _editing.Category.Trim();
+        }
+        _editing = null;
+        await DAService.SavePresetsAsync();
+    }
+
+    static string ScenarioSummary(DAScenario? scenario)
+    {
+        if (scenario == null) return "This saved scenario cannot be read.";
+        if (scenario.Items.Count == 0) return "No item";
+        string names = string.Join(", ", scenario.Items.Select(i => i.Name));
+        if (names.Length > 90) names = names[..87] + "…";
+        return $"{scenario.Items.Count} item(s): {names}";
+    }
+
+    async Task DeleteSavedScenario(DAPreset preset)
+    {
+        if (_editing == preset) _editing = null;
+        DAService.Presets.Remove(preset);
+        await DAService.SavePresetsAsync();
     }
 
     /// Whether the "From preset" popover is showing.
@@ -178,6 +368,19 @@
 
     async Task DeleteScene(DAScene scene)
     {
+        // A scene other scenes play as a layer leaves those layers silent: say so first.
+        var users = DAService.ScenesIncluding(scene.Id);
+        if (users.Count > 0 && _confirm != null)
+        {
+            string names = string.Join(", ", users.Select(u => $"“{u.Name}”"));
+            bool confirmed = await _confirm.AskAsync(
+                "Delete this scene?",
+                $"“{scene.Name}” is played as a layer by {users.Count} other scene(s): {names}. " +
+                "Those layers will stay silent until you choose another scene for them. This cannot be undone.",
+                "Delete", "Cancel");
+            if (!confirmed) return;
+        }
+
         DAService.Scenes.Remove(scene);
         await DAService.SaveScenesAsync();
     }

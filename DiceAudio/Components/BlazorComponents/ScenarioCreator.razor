@@ -8,6 +8,7 @@
 
 @inject DAPlaybackCoordinator Coordinator
 @inject DABundleExportService Exports
+@inject PopupNotificationService Notifications
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -116,6 +117,12 @@
                     <DaIcon Name="upload" Size="20" />
                 </button>
             }
+            <button type="button" class="da-ib"
+                    title="Save to the catalogue, to add a copy of this scenario to any scenario group"
+                    aria-label="Save to the catalogue"
+                    @onclick="SaveToCatalogueAsync">
+                <DaIcon Name="bookmark-add" Size="20" />
+            </button>
             <button type="button" class="da-ib da-danger" title="Delete" aria-label="Delete"
                     @onclick="() => DeleteScenario?.Invoke(Scenario)">
                 <DaIcon Name="delete" Size="20" />
@@ -267,6 +274,20 @@
     {
         Scenario.Name = name ?? string.Empty;
         DAService.RequestScenarioGroupsSave();
+    }
+
+    /// <summary>
+    /// Saves a copy of the scenario to the catalogue. The scenario itself is left
+    /// as it is; the two then live their own lives.
+    /// </summary>
+    async Task SaveToCatalogueAsync()
+    {
+        DAService.Presets.Add(DAPreset.FromScenario(Scenario, Group));
+        await DAService.SavePresetsAsync();
+        Notifications.Show("Scenario saved",
+                           $"A copy of “{Scenario.Name}” is now in the catalogue, in the Scenarios tab. " +
+                           "You can add it to any scenario group with “Add from catalogue”.",
+                           PopupNotificationService.Type.SUCCESS, 4000);
     }
 
     void CreateNewItem()

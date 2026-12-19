@@ -608,6 +608,34 @@ namespace DiceAudio
             return null;
         }
 
+        /// <summary>
+        /// A scene by id: from the catalogue, or a local scene of any scenario group.
+        /// This is how a scene layer finds the scene it plays, wherever that scene is
+        /// kept. Null when no such scene exists (any more).
+        /// </summary>
+        public DAScene? FindScene(Guid id) =>
+            Scenes.FirstOrDefault(s => s.Id == id)
+            ?? ScenarioGroups.SelectMany(g => g.LocalScenes).FirstOrDefault(s => s.Id == id);
+
+        /// <summary>The group that owns the local scene with this id, or null for a catalogue scene.</summary>
+        public DAScenarioGroup? FindGroupOfLocalScene(Guid id) =>
+            ScenarioGroups.FirstOrDefault(g => g.LocalScenes.Any(s => s.Id == id));
+
+        /// <summary>
+        /// Every scene that plays the scene with this id as a layer: catalogue
+        /// scenes, local scenes and the scenes built inside scenario items.
+        /// </summary>
+        public List<DAScene> ScenesIncluding(Guid id)
+        {
+            var all = Scenes
+                .Concat(ScenarioGroups.SelectMany(g => g.LocalScenes))
+                .Concat(ScenarioGroups.SelectMany(g => g.Scenarios).SelectMany(s => s.Items)
+                                      .Where(i => i.Scene != null).Select(i => i.Scene!));
+            return all.Where(s => s.Id != id && DASceneReferences.IncludedSceneIds(s).Contains(id))
+                      .Distinct()
+                      .ToList();
+        }
+
         /// <summary>The group a scenario belongs to, or null if it is detached.</summary>
         public DAScenarioGroup? FindGroupOfScenario(DAScenario scenario) =>
             ScenarioGroups.FirstOrDefault(g => g.Scenarios.Contains(scenario));

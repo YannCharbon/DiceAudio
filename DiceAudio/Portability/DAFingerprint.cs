@@ -93,6 +93,8 @@ namespace DiceAudio.Portability
                 Number(w, "RandomMinSeconds", layer.RandomMinSeconds);
                 Number(w, "RandomMaxSeconds", layer.RandomMaxSeconds);
                 w.WriteBoolean("FireImmediatelyOnStart", layer.FireImmediatelyOnStart);
+                // Written only when set, so scenes without scene layers keep their fingerprint.
+                if (layer.SceneId is Guid included) w.WriteString("SceneId", included.ToString("D"));
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -113,6 +115,9 @@ namespace DiceAudio.Portability
                     Number(w, "DurationSeconds", c.DurationSeconds);
                     Number(w, "TargetVolume", c.TargetVolume);
                     if (c.Loop is bool loop) w.WriteBoolean("Loop", loop); else w.WriteNull("Loop");
+                    if (c.SceneCueId is Guid cue) w.WriteString("SceneCueId", cue.ToString("D"));
+                    if (c.TargetStepId is Guid target) w.WriteNumber("TargetStepId", scene.Steps.FindIndex(st => st.Id == target));
+                    if (c.RepeatCount != 0) w.WriteNumber("RepeatCount", c.RepeatCount);
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -137,6 +142,7 @@ namespace DiceAudio.Portability
                     w.WriteNumber("LayerId", LayerIndex(state.LayerId));
                     w.WriteBoolean("Active", state.Active);
                     Number(w, "Volume", state.Volume);
+                    if (state.SceneCueId is Guid stateCue) w.WriteString("SceneCueId", stateCue.ToString("D"));
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -246,9 +252,12 @@ namespace DiceAudio.Portability
             string payload;
             try
             {
-                payload = preset.Kind == DAPresetKind.ScenarioItem
-                    ? JsonSerializer.Deserialize<DAScenarioItem>(preset.PayloadJson) is { } item ? Of(item) : "null"
-                    : JsonSerializer.Deserialize<DAScene>(preset.PayloadJson) is { } scene ? Of(scene) : "null";
+                payload = preset.Kind switch
+                {
+                    DAPresetKind.ScenarioItem => JsonSerializer.Deserialize<DAScenarioItem>(preset.PayloadJson) is { } item ? Of(item) : "null",
+                    DAPresetKind.Scenario => JsonSerializer.Deserialize<DAScenario>(preset.PayloadJson) is { } scenario ? Of(scenario) : "null",
+                    _ => JsonSerializer.Deserialize<DAScene>(preset.PayloadJson) is { } scene ? Of(scene) : "null",
+                };
             }
             catch (JsonException)
             {

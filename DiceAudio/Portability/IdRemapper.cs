@@ -195,7 +195,11 @@ namespace DiceAudio.Portability
         {
             if (ownId) scene.Id = Resolve(scene.Id);
             foreach (var layer in scene.Layers)
+            {
                 layer.Audio.AudioItemId = Resolve(layer.Audio.AudioItemId);
+                // A scene layer follows the scene it plays when that one gets a new id.
+                layer.SceneId = Resolve(layer.SceneId);
+            }
         }
 
         /// <summary>
@@ -214,6 +218,13 @@ namespace DiceAudio.Portability
                     if (item == null) return;
                     RewriteItem(item);
                     preset.PayloadJson = JsonSerializer.Serialize(item);
+                }
+                else if (preset.Kind == DAPresetKind.Scenario)
+                {
+                    var scenario = JsonSerializer.Deserialize<DAScenario>(preset.PayloadJson);
+                    if (scenario == null) return;
+                    foreach (var item in scenario.Items) RewriteItem(item);
+                    preset.PayloadJson = JsonSerializer.Serialize(scenario);
                 }
                 else
                 {
@@ -250,14 +261,24 @@ namespace DiceAudio.Portability
                 layer.Id = newId;
             }
 
+            var stepIdMap = new Dictionary<Guid, Guid>();
             foreach (var step in scene.Steps)
             {
-                step.Id = newGuid();
+                var newStepId = newGuid();
+                stepIdMap[step.Id] = newStepId;
+                step.Id = newStepId;
+            }
+
+            foreach (var step in scene.Steps)
+            {
                 foreach (var command in step.Commands)
                 {
                     command.Id = newGuid();
                     if (layerIdMap.TryGetValue(command.LayerId, out var mapped))
                         command.LayerId = mapped;
+                    // A loop points at a step of this same scene.
+                    if (command.TargetStepId is Guid target && stepIdMap.TryGetValue(target, out var mappedStep))
+                        command.TargetStepId = mappedStep;
                 }
                 if (step.AdvanceOnLayerEndId is Guid advanceOn
                     && layerIdMap.TryGetValue(advanceOn, out var mappedAdvance))

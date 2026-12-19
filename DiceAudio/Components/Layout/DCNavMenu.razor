@@ -118,9 +118,11 @@
                 <DaIcon Name="library-music" Size="18" />
                 <span>Explorer</span>
             </a>
+            @* The catalogue holds the reusable scenes and the saved scenarios. Its
+               address stays /scenes, which links from earlier versions use. *@
             <a class="da-navlink @(IsActive("scenes") ? "active" : "")" href="scenes">
                 <DaIcon Name="movie" Size="18" />
-                <span>Scenes</span>
+                <span>Catalogue</span>
             </a>
         </div>
     </div>

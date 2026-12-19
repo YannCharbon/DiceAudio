@@ -23,6 +23,62 @@ namespace DiceAudio
         private double _volume = 1.0;
         private bool _isMuted;
 
+        /// <summary>
+        /// The bus this one feeds into, or null for a scenario's master fader. A
+        /// scene played as a layer of another scene gets a bus of its own under the
+        /// parent's, so the parent can fade the whole sub-scene while the
+        /// scenario's fader and mute still apply to it.
+        /// </summary>
+        private DAAudioBus? _parent;
+
+        public DAAudioBus() { }
+
+        public DAAudioBus(DAAudioBus? parent)
+        {
+            _parent = parent;
+            if (_parent != null) _parent.GainChanged += OnParentGainChanged;
+        }
+
+        private void OnParentGainChanged() => GainChanged?.Invoke();
+
+        /// <summary>Stops following the parent bus, so a discarded sub-scene bus can be collected.</summary>
+        public void Detach()
+        {
+            if (_parent != null) _parent.GainChanged -= OnParentGainChanged;
+            _parent = null;
+        }
+
+        /// <summary>
+        /// Moves <see cref="Volume"/> to <paramref name="target"/> over
+        /// <paramref name="seconds"/>, in small steps. Cancelling leaves the volume
+        /// where the ramp had brought it.
+        /// </summary>
+        public async Task RampVolumeAsync(double target, double seconds, CancellationToken ct = default)
+        {
+            target = Math.Clamp(target, 0.0, 1.0);
+            if (seconds <= 0)
+            {
+                Volume = target;
+                return;
+            }
+
+            const int stepMs = 50;
+            double start = _volume;
+            int steps = Math.Max(1, (int)(seconds * 1000 / stepMs));
+            try
+            {
+                for (int i = 1; i <= steps; i++)
+                {
+                    await Task.Delay(stepMs, ct);
+                    Volume = start + (target - start) * i / steps;
+                }
+            }
+            catch (TaskCanceledException)
+            {
+                // Superseded by another ramp, or the scene stopped: the volume stays put.
+            }
+        }
+
         /// <summary>Master level 0..1 (independent of the mute flag).</summary>
         public double Volume
         {
@@ -49,7 +105,7 @@ namespace DiceAudio
         }
 
         /// <summary>Multiplier actually applied by the players.</summary>
-        public double Gain => _isMuted ? 0.0 : _volume;
+        public double Gain => (_isMuted ? 0.0 : _volume) * (_parent?.Gain ?? 1.0);
 
         /// <summary>Raised whenever <see cref="Gain"/> changes.</summary>
         public event Action? GainChanged;

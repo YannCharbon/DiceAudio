@@ -114,7 +114,7 @@
             <div class="da-irow" style="gap:10px; margin-bottom:4px;">
                 <h5 style="margin:0;">Layers</h5>
                 <span class="da-meta">
-                    The sound sources of the scene — ambiences, music, sound effects
+                    The sound sources of the scene — ambiences, music, sound effects, or a whole other scene
                 </span>
             </div>
 
@@ -140,8 +140,47 @@
                                 <option value="@DALayerRole.Ambience">Ambience</option>
                                 <option value="@DALayerRole.Music">Music</option>
                                 <option value="@DALayerRole.SoundEffect">Sound effect</option>
+                                <option value="@DALayerRole.Scene">Scene</option>
                             </select>
                         </label>
+
+                        @if (l.IsScene)
+                        {
+                            var included = l.SceneId is Guid sid ? DAService.FindScene(sid) : null;
+                            var catalogueOptions = IncludableScenes(DAService.Scenes).ToList();
+                            var localOptions = Group == null ? new List<DAScene>() : IncludableScenes(Group.LocalScenes).ToList();
+                            <label class="da-field" style="flex:1; min-width:220px;">
+                                <span class="da-flabel">Scene played</span>
+                                <select class="da-inp" value="@(l.SceneId?.ToString() ?? "")"
+                                        @onchange="@(e => SetLayerScene(l, e.Value?.ToString()))">
+                                    <option value="">Choose a scene…</option>
+                                    @if (included != null && !catalogueOptions.Contains(included) && !localOptions.Contains(included))
+                                    {
+                                        <option value="@included.Id">@included.Name</option>
+                                    }
+                                    @if (catalogueOptions.Count > 0)
+                                    {
+                                        <optgroup label="Catalogue">
+                                            @foreach (var option in catalogueOptions)
+                                            {
+                                                <option value="@option.Id">@option.Name</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                    @if (localOptions.Count > 0)
+                                    {
+                                        <optgroup label="Local scenes of this group">
+                                            @foreach (var option in localOptions)
+                                            {
+                                                <option value="@option.Id">@option.Name</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        else
+                        {
 
                         @* A layer with no file yet keeps the warning tint the
                            Color.Warning button carried. *@
@@ -165,12 +204,45 @@
                             <DaIcon Name="tune" Size="15" />
                             Settings@(l.Audio.IsClipped ? " ✂" : "")
                         </button>
+                        }
 
                         <button type="button" class="da-ib da-danger" title="Delete layer"
                                 aria-label="Delete layer" @onclick="() => DeleteLayer(l)">
                             <DaIcon Name="delete" Size="16" />
                         </button>
                     </div>
+
+                    @if (l.IsScene)
+                    {
+                        var included = l.SceneId is Guid sid ? DAService.FindScene(sid) : null;
+                        var subPreview = _preview?.SubScenePlayer(l.Id);
+                        <div class="da-irow da-irow-wrap" style="gap:10px; margin-top:8px;">
+                            @if (l.SceneId == null)
+                            {
+                                <span class="da-meta">
+                                    Choose the scene this layer plays. You then start, stop and fade it like any other
+                                    layer, and choose which of its own steps or contexts it plays.
+                                </span>
+                            }
+                            else if (included == null)
+                            {
+                                <span style="font-size:12px; color:var(--warn);">
+                                    This scene no longer exists, so the layer stays silent. Please choose another one.
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="da-meta">
+                                    @(included.Mode == DASceneMode.Contextual ? "Contextual" : "Linear") · @included.CueSummary.
+                                    Changes made to that scene apply here too.
+                                </span>
+                                @if (subPreview?.IsPlaying == true)
+                                {
+                                    <span style="font-size:12px; color:var(--a2);">Now on: @(subPreview.CurrentCueName ?? "")</span>
+                                }
+                            }
+                        </div>
+                    }
 
                     @if (l.Role == DALayerRole.SoundEffect)
                     {
@@ -222,7 +294,7 @@
                 <span class="da-meta">
                     Step 1 runs when the scene starts; each next step is triggered by pressing "advance",
                     or automatically after a fixed duration or when a layer this step started
-                    without looping reaches its end
+                    without looping reaches its end. To repeat steps, add the action "Go back to a step"
                 </span>
             </div>
 
@@ -261,8 +333,12 @@
                     @foreach (var command in step.Commands)
                     {
                         var c = command;
+                        bool isJump = c.Type == DACommandType.JumpToStep;
+                        var cmdLayer = isJump ? null : Scene.Layers.FirstOrDefault(x => x.Id == c.LayerId);
+                        bool onScene = cmdLayer?.IsScene == true && !(c.AllLayers && IsStopCommand(c.Type));
+                        var subScene = onScene && cmdLayer!.SceneId is Guid subId ? DAService.FindScene(subId) : null;
                         <div class="se-cmd-row">
-                            <label class="da-field" style="max-width:170px;">
+                            <label class="da-field" style="max-width:190px;">
                                 <span class="da-flabel">Action</span>
                                 <select class="da-inp" value="@c.Type"
                                         @onchange="@(e => OnCommandTypeSelected(step, c, e))">
@@ -271,11 +347,51 @@
                                     <option value="@DACommandType.FadeOutLayer">Fade out</option>
                                     <option value="@DACommandType.StopLayer">Stop (instant)</option>
                                     <option value="@DACommandType.SetVolume">Set volume</option>
-                                    <option value="@DACommandType.StartRandom">Start random SFX</option>
-                                    <option value="@DACommandType.StopRandom">Stop random SFX</option>
+                                    @if (onScene)
+                                    {
+                                        <option value="@DACommandType.SceneCue">Change step or context</option>
+                                    }
+                                    else
+                                    {
+                                        <option value="@DACommandType.StartRandom">Start random SFX</option>
+                                        <option value="@DACommandType.StopRandom">Stop random SFX</option>
+                                    }
+                                    <option value="@DACommandType.JumpToStep">Go back to a step</option>
                                 </select>
                             </label>
 
+                            @if (isJump)
+                            {
+                                var targetIndex = Scene.Steps.FindIndex(x => x.Id == c.TargetStepId);
+                                <label class="da-field" style="max-width:240px;"
+                                       title="The scene goes back to this step and plays on from there. Leaving this step before the delay is over cancels the jump.">
+                                    <span class="da-flabel">Go back to</span>
+                                    <select class="da-inp" value="@(c.TargetStepId?.ToString() ?? "")"
+                                            @onchange="@(e => c.TargetStepId = Guid.TryParse(e.Value?.ToString(), out var t) ? t : null)">
+                                        @if (targetIndex < 0)
+                                        {
+                                            <option value="">Choose a step</option>
+                                        }
+                                        @for (int ti = 0; ti < Scene.Steps.Count; ti++)
+                                        {
+                                            if (ti > stepIndex && ti != targetIndex) continue;
+                                            var targetStep = Scene.Steps[ti];
+                                            <option value="@targetStep.Id">Step @(ti + 1): @targetStep.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                                <div class="da-field" title="After this many jumps the step carries on as if the action were not there. 0 repeats until you move on or stop the scene.">
+                                    <span class="da-flabel">How many times (0: no limit)</span>
+                                    <div class="da-step">
+                                        <button type="button" @onclick="@(() => c.RepeatCount = Math.Max(0, c.RepeatCount - 1))">&minus;</button>
+                                        <input type="number" class="da-num" min="0" step="1" value="@c.RepeatCount"
+                                               @onchange="@(e => c.RepeatCount = Math.Max(0, (int)ParseDouble(e.Value, c.RepeatCount)))" />
+                                        <button type="button" @onclick="@(() => c.RepeatCount++)">+</button>
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
                             @* Stops can target everything at once, so one command can
                                clear the scene instead of one per layer. *@
                             <label class="da-field" style="max-width:190px;">
@@ -292,10 +408,34 @@
                                     }
                                 </select>
                             </label>
+                            }
+
+                            @* A scene layer is started on, or moved to, one of its own steps or contexts. *@
+                            @if (onScene && subScene != null && c.Type is DACommandType.FadeInLayer or DACommandType.StartLayer or DACommandType.SceneCue)
+                            {
+                                bool isMove = c.Type == DACommandType.SceneCue;
+                                bool contextual = subScene.Mode == DASceneMode.Contextual;
+                                <label class="da-field" style="max-width:240px;"
+                                       title="@(isMove ? "Only a scene that is playing is moved." : "A scene that is already playing is not started over: it moves to this step or context.")">
+                                    <span class="da-flabel">@(isMove ? "Move it to" : "Starting on")</span>
+                                    <select class="da-inp" value="@(c.SceneCueId?.ToString() ?? "")"
+                                            @onchange="@(e => c.SceneCueId = Guid.TryParse(e.Value?.ToString(), out var cue) ? cue : null)">
+                                        <option value="">
+                                            @(isMove ? (contextual ? "Its next context" : "Its next step")
+                                                     : (contextual ? "Its default context" : "Its first step"))
+                                        </option>
+                                        @foreach (var cue in CuesOf(subScene))
+                                        {
+                                            <option value="@cue.Id">@cue.Label</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
 
                             @* Only a layer that is being started can be told whether to loop.
-                               Unlooped, it reaches an end the step can advance on. *@
-                            @if (c.Type is DACommandType.FadeInLayer or DACommandType.StartLayer)
+                               Unlooped, it reaches an end the step can advance on. A scene
+                               layer has no end, so it is not asked. *@
+                            @if (!onScene && !isJump && c.Type is DACommandType.FadeInLayer or DACommandType.StartLayer)
                             {
                                 <label class="da-chk"
                                        title="Unchecked: the layer plays once and can trigger the next step when it ends">
@@ -507,6 +647,24 @@
                                            min="0" max="1" step="0.01" value="@Inv(state.Volume)"
                                            @oninput="@(e => SetContextLayerVolume(context, l, state, ParseDouble(e.Value, state.Volume)))" />
                                 </div>
+
+                                @if (l.IsScene && l.SceneId is Guid subId && DAService.FindScene(subId) is { } subScene)
+                                {
+                                    <label class="da-field" style="max-width:240px;"
+                                           title="Entering this context moves the scene to this step or context if it is already playing.">
+                                        <span class="da-flabel">Plays</span>
+                                        <select class="da-inp" value="@(state.SceneCueId?.ToString() ?? "")"
+                                                @onchange="@(e => state.SceneCueId = Guid.TryParse(e.Value?.ToString(), out var cue) ? cue : null)">
+                                            <option value="">
+                                                @(subScene.Mode == DASceneMode.Contextual ? "Its default context" : "Its first step")
+                                            </option>
+                                            @foreach (var cue in CuesOf(subScene))
+                                            {
+                                                <option value="@cue.Id">@cue.Label</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
                             }
                         </div>
                     }
@@ -617,6 +775,62 @@
         layer.Role = role;
         // Sensible loop default per role (user can override in Settings).
         layer.Audio.Loop = role != DALayerRole.SoundEffect;
+
+        // The actions that only make sense for one kind of layer follow the change.
+        if (Scene == null) return;
+        foreach (var step in Scene.Steps)
+        {
+            foreach (var command in step.Commands.Where(c => c.LayerId == layer.Id))
+                NormalizeCommand(command);
+            ReconcileAdvanceTrigger(step);
+        }
+    }
+
+    // ── Scene layers ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The scenes of <paramref name="source"/> this scene can play as a layer: not
+    /// itself, and none that would bring it back inside itself.
+    /// </summary>
+    IEnumerable<DAScene> IncludableScenes(IEnumerable<DAScene> source) =>
+        Scene == null
+            ? Enumerable.Empty<DAScene>()
+            : source.Where(s => !DASceneReferences.WouldNestInItself(Scene, s, DAService.FindScene))
+                    .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    void SetLayerScene(DASceneLayer layer, string? key)
+    {
+        layer.SceneId = Guid.TryParse(key, out var id) ? id : null;
+        var scene = layer.SceneId is Guid sid ? DAService.FindScene(sid) : null;
+        if (scene != null && layer.Name.StartsWith("Layer ")) layer.Name = scene.Name;
+
+        // The steps and contexts of the previous scene mean nothing in the new one.
+        if (Scene == null) return;
+        foreach (var command in Scene.Steps.SelectMany(s => s.Commands).Where(c => c.LayerId == layer.Id))
+            command.SceneCueId = null;
+        foreach (var state in Scene.Contexts.SelectMany(c => c.LayerStates).Where(st => st.LayerId == layer.Id))
+            state.SceneCueId = null;
+    }
+
+    /// <summary>The steps or contexts of a scene, as the choices of a cue list.</summary>
+    static IEnumerable<(Guid Id, string Label)> CuesOf(DAScene scene) =>
+        scene.Mode == DASceneMode.Contextual
+            ? scene.Contexts.Select(c => (c.Id, c.Name))
+            : scene.Steps.Select((st, i) => (st.Id, $"Step {i + 1}: {st.Name}"));
+
+    /// <summary>
+    /// Keeps a command to the actions its layer offers: random sound effects for an
+    /// audio layer, a change of step or context for a scene layer.
+    /// </summary>
+    void NormalizeCommand(DASceneCommand command)
+    {
+        if (command.Type == DACommandType.JumpToStep) return;
+        bool onScene = Scene?.Layers.FirstOrDefault(l => l.Id == command.LayerId)?.IsScene == true;
+        if (onScene && command.Type is DACommandType.StartRandom or DACommandType.StopRandom)
+            command.Type = DACommandType.FadeInLayer;
+        if (!onScene && command.Type == DACommandType.SceneCue)
+            command.Type = DACommandType.FadeInLayer;
+        if (!onScene) command.SceneCueId = null;
     }
 
     void DeleteLayer(DASceneLayer layer)
@@ -624,7 +838,7 @@
         if (Scene == null) return;
         Scene.Layers.Remove(layer);
         foreach (var step in Scene.Steps)
-            step.Commands.RemoveAll(c => c.LayerId == layer.Id);
+            step.Commands.RemoveAll(c => c.LayerId == layer.Id && c.Type != DACommandType.JumpToStep);
         foreach (var context in Scene.Contexts)
             context.LayerStates.RemoveAll(s => s.LayerId == layer.Id);
     }
@@ -667,6 +881,7 @@
     {
         DALayerRole.Ambience => "AMB",
         DALayerRole.Music => "MUS",
+        DALayerRole.Scene => "SCN",
         _ => "SFX",
     };
 
@@ -676,6 +891,7 @@
     {
         DALayerRole.Ambience => "var(--a2)",
         DALayerRole.Music => "var(--a1)",
+        DALayerRole.Scene => "var(--a3)",
         _ => "var(--warn)",
     };
 
@@ -771,7 +987,32 @@
     void SetCommandType(DASceneStep step, DASceneCommand command, DACommandType type)
     {
         bool wasStop = IsStopCommand(command.Type);
+        bool wasJump = command.Type == DACommandType.JumpToStep;
         command.Type = type;
+
+        if (type == DACommandType.JumpToStep)
+        {
+            // A jump plays no layer. It goes back to the step just above by
+            // default, or repeats this one when it is the first.
+            command.LayerId = Guid.Empty;
+            command.AllLayers = false;
+            command.SceneCueId = null;
+            if (Scene != null && Scene.Steps.FindIndex(s => s.Id == command.TargetStepId) < 0)
+            {
+                int index = Scene.Steps.IndexOf(step);
+                command.TargetStepId = Scene.Steps[Math.Max(0, index - 1)].Id;
+            }
+            ReconcileAdvanceTrigger(step);
+            return;
+        }
+
+        if (wasJump)
+        {
+            var firstLayer = Scene?.Layers.FirstOrDefault();
+            command.LayerId = firstLayer?.Id ?? Guid.Empty;
+            command.TargetStepId = null;
+            command.RepeatCount = 0;
+        }
 
         // Stopping everything is the common case, so it is the default a stop
         // arrives with; anything else can only target one layer.
@@ -807,8 +1048,10 @@
         else if (Guid.TryParse(key, out var layerId))
         {
             command.AllLayers = false;
+            if (command.LayerId != layerId) command.SceneCueId = null;
             command.LayerId = layerId;
         }
+        NormalizeCommand(command);
         ReconcileAdvanceTrigger(step);
     }
 
@@ -824,8 +1067,9 @@
     /// </summary>
     bool EffectiveLoop(DASceneCommand command)
     {
-        if (command.Loop is bool loop) return loop;
         var layer = Scene?.Layers.FirstOrDefault(l => l.Id == command.LayerId);
+        if (layer?.IsScene == true) return true;   // a scene layer never reaches an end
+        if (command.Loop is bool loop) return loop;
         return layer?.Audio.Loop ?? true;
     }
 

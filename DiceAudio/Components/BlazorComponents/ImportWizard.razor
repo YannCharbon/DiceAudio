@@ -542,7 +542,12 @@
             case DAScene s:
                 return string.IsNullOrWhiteSpace(s.Category) ? null : s.Category;
             case DAPreset p:
-                string kind = p.Kind == DAPresetKind.Scene ? Portability.DetailScenePreset : Portability.DetailItemPreset;
+                string kind = p.Kind switch
+                {
+                    DAPresetKind.Scene => Portability.DetailScenePreset,
+                    DAPresetKind.Scenario => Portability.DetailScenarioPreset,
+                    _ => Portability.DetailItemPreset,
+                };
                 return string.IsNullOrWhiteSpace(p.Category) ? kind : $"{kind} · {p.Category}";
             case DAScenarioGroup g:
                 var parts = new List<string> { Count(g.Scenarios.Count, Portability.DetailScenarioOne, Portability.DetailScenarios) };

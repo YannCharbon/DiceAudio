@@ -32,8 +32,9 @@
 <h3>Presets</h3>
 <p class="da-sub" style="margin-bottom:14px;">
     Reusable scenario items and scenes. Save presets from the item and scene editors;
-    insert copies from the Scenarios and Scenes pages. Inserted copies are independent —
-    editing them never changes the preset.
+    insert copies from the Scenarios and Catalogue pages. Inserted copies are independent —
+    editing them never changes the preset. Whole scenarios saved to the catalogue are on
+    the Catalogue page.
 </p>
 
 @if (DAService.Presets.Count > 0)
@@ -46,7 +47,7 @@
     </div>
 }
 
-@if (DAService.Presets.Count == 0)
+@if (!DAService.Presets.Any(IsListedHere))
 {
     <p style="color:grey; padding:20px;">
         No presets yet. Open a scenario item or scene editor and use "Save as preset".
@@ -54,6 +55,7 @@
 }
 
 @foreach (var group in DAService.Presets
+    .Where(IsListedHere)
     .GroupBy(p => string.IsNullOrWhiteSpace(p.Category) ? "(uncategorized)" : p.Category)
     .OrderBy(g => g.Key))
 {
@@ -120,6 +122,9 @@
             await _renameInput.FocusAsync();
         }
     }
+
+    /// Saved scenarios are presets too, but they are shown and managed on the Catalogue page.
+    static bool IsListedHere(DAPreset p) => p.Kind != DAPresetKind.Scenario;
 
     static string KindLabel(DAPreset p) =>
         p.Kind == DAPresetKind.Scene ? "Scene" : "Scenario item";

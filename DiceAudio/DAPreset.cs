@@ -10,12 +10,17 @@ using System.Text.Json;
 
 namespace DiceAudio
 {
-    public enum DAPresetKind { ScenarioItem, Scene }
+    /// <summary>
+    /// Scenario — a whole scenario saved to the catalogue, to be added to any
+    /// scenario group. Listed on the Catalogue page rather than the Presets page,
+    /// but stored, exported and imported as a preset like the two others.
+    /// </summary>
+    public enum DAPresetKind { ScenarioItem, Scene, Scenario }
 
     /// <summary>
-    /// A reusable snapshot of a scenario item or scene, stored in the preset
-    /// catalogue. The payload is kept as JSON so inserting always produces an
-    /// independent deep copy.
+    /// A reusable snapshot of a scenario item, scene or scenario, stored in the
+    /// preset catalogue. The payload is kept as JSON so inserting always produces
+    /// an independent deep copy.
     /// </summary>
     public class DAPreset
     {
@@ -52,6 +57,54 @@ namespace DiceAudio
                 Kind = DAPresetKind.ScenarioItem,
                 PayloadJson = JsonSerializer.Serialize(payload),
             };
+        }
+
+        /// <summary>
+        /// Snapshots a whole scenario. Each item that plays a local scene of
+        /// <paramref name="group"/> gets a copy of that scene built in, as an item
+        /// preset does, because the scenario may be added to a group where that local
+        /// scene does not exist. Scenes played as layers stay references: they are
+        /// found by id wherever they are kept.
+        /// </summary>
+        public static DAPreset FromScenario(DAScenario scenario, DAScenarioGroup? group, string category = "")
+        {
+            var payload = JsonSerializer.Deserialize<DAScenario>(JsonSerializer.Serialize(scenario))!;
+            foreach (var item in payload.Items.Where(i => i.LocalSceneId != null))
+            {
+                var resolved = group?.LocalScenes.FirstOrDefault(s => s.Id == item.LocalSceneId);
+                item.LocalSceneId = null;
+                item.Scene = resolved == null
+                    ? null
+                    : JsonSerializer.Deserialize<DAScene>(JsonSerializer.Serialize(resolved));
+            }
+
+            return new()
+            {
+                Name = scenario.Name,
+                Category = category,
+                Kind = DAPresetKind.Scenario,
+                PayloadJson = JsonSerializer.Serialize(payload),
+            };
+        }
+
+        /// <summary>Materializes an independent copy of a saved scenario, with fresh Guids everywhere.</summary>
+        public DAScenario? ToScenario()
+        {
+            if (Kind != DAPresetKind.Scenario) return null;
+            try
+            {
+                var scenario = JsonSerializer.Deserialize<DAScenario>(PayloadJson);
+                if (scenario == null) return null;
+                scenario.Id = Guid.NewGuid();
+                foreach (var item in scenario.Items)
+                {
+                    item.Id = Guid.NewGuid();
+                    item.LocalSceneId = null;
+                    if (item.Scene != null) RemapScene(item.Scene);
+                }
+                return scenario;
+            }
+            catch { return null; }
         }
 
         public static DAPreset FromScene(DAScene scene, string category = "") => new()

@@ -210,7 +210,7 @@ namespace DiceAudio.Portability
              .Concat(b.LocalScenes.SelectMany(r => Usages(r.Scene)))
              .Concat(b.Presets.SelectMany(Usages));
 
-        public static IEnumerable<DAAudioUsage> Usages(DAScene s) => s.Layers.Where(l => l?.Audio != null).Select(l => l.Audio);
+        public static IEnumerable<DAAudioUsage> Usages(DAScene s) => s.Layers.Where(l => l?.Audio != null && !l.IsScene).Select(l => l.Audio);
 
         public static IEnumerable<DAAudioUsage> Usages(DAScenarioItem i) =>
             (i.PlaylistTracks ?? new()).Concat(i.SoundEffects ?? new()).Concat(i.Scene != null ? Usages(i.Scene) : Enumerable.Empty<DAAudioUsage>());
@@ -227,6 +227,8 @@ namespace DiceAudio.Portability
             {
                 if (p.Kind == DAPresetKind.Scene)
                     return JsonSerializer.Deserialize<DAScene>(p.PayloadJson) is { } s ? Usages(s).ToList() : new List<DAAudioUsage>();
+                if (p.Kind == DAPresetKind.Scenario)
+                    return JsonSerializer.Deserialize<DAScenario>(p.PayloadJson) is { } sc ? Usages(sc).ToList() : new List<DAAudioUsage>();
                 return JsonSerializer.Deserialize<DAScenarioItem>(p.PayloadJson) is { } i ? Usages(i).ToList() : new List<DAAudioUsage>();
             }
             catch (JsonException) { return Enumerable.Empty<DAAudioUsage>(); }

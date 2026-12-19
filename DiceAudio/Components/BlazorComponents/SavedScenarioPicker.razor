@@ -1,0 +1,170 @@
+@*
+ * DiceAudio - Copyright (C) 2025 Yann Charbon
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * This file is part of DiceAudio, released under the GNU GPL v3.
+ * See the LICENSE file in the repository root for details.
+*@
+
+@inject DiceAudioService DAService
+
+@* ── Picker of the scenarios saved to the catalogue: browse by category,
+     search, click to pick. Same shape as ScenePicker, so a long list stays
+     usable where a dropdown would run off the window. ── *@
+@if (_visible)
+{
+<div style="position:fixed; top:0; left:0; width:100%; height:100%;
+            background:rgba(0,0,0,0.82); z-index:5000; overflow-y:auto;"
+     @onclick="Hide">
+    <div style="background:#232338; margin:4% auto; max-width:860px; border-radius:12px;
+                padding:20px 24px; position:relative;"
+         @onclick:stopPropagation="true">
+
+        <h4 style="margin-bottom:4px;">Add a scenario from the catalogue</h4>
+        <p class="da-sub" style="margin-bottom:12px;">
+            The group gets its own copy of the scenario you pick: editing it later never changes the
+            saved scenario.
+        </p>
+
+        <div class="da-field" style="margin-bottom:12px;">
+            <span style="position:relative; display:block;">
+                <span style="position:absolute; left:9px; top:50%; transform:translateY(-50%);
+                             color:var(--t3); pointer-events:none; display:inline-flex;">
+                    <DaIcon Name="search" />
+                </span>
+                <input class="da-inp" type="text" spellcheck="false" @ref="_searchInput"
+                       style="padding-left:32px; padding-right:32px;"
+                       placeholder="Search by name, category or item…"
+                       value="@_search"
+                       @oninput="@(e => _search = e.Value?.ToString() ?? string.Empty)" />
+                @if (_search.Length > 0)
+                {
+                    <button type="button" class="da-ib" title="Clear" aria-label="Clear"
+                            style="position:absolute; right:2px; top:50%; transform:translateY(-50%);
+                                   width:28px; height:28px;"
+                            @onclick="() => _search = string.Empty">
+                        <DaIcon Name="close" Size="14" />
+                    </button>
+                }
+            </span>
+        </div>
+
+        @{ var groups = Filtered()
+               .GroupBy(e => string.IsNullOrWhiteSpace(e.Preset.Category) ? "(uncategorized)" : e.Preset.Category)
+               .OrderBy(g => g.Key)
+               .ToList(); }
+
+        @if (groups.Count == 0)
+        {
+            <p style="padding:16px; color:grey;">
+                @(_entries.Count == 0
+                    ? "No scenario is saved to the catalogue yet. To save one, press the bookmark button of a scenario."
+                    : "No saved scenario matches this search.")
+            </p>
+        }
+
+        <div style="max-height:520px; overflow-y:auto;">
+            @foreach (var group in groups)
+            {
+                <div style="font-size:14px; font-weight:bold; color:#23a6ab;
+                            border-bottom:1px solid #2a2a4a; padding:10px 4px 4px 4px;">
+                    @group.Key
+                </div>
+                @foreach (var entry in group.OrderBy(e => e.Preset.Name, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    var e = entry;
+                    <div class="ssp-row" @onclick="() => Pick(e.Preset)">
+                        <DaIcon Name="playlist" Size="20" Class="da-i-accent" />
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:bold;">@e.Preset.Name</div>
+                            <div style="font-size:12px; color:grey; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                                @Summary(e.Scenario)
+                            </div>
+                        </div>
+                        <DaIcon Name="chevron-right" Size="18" Class="da-i-muted" />
+                    </div>
+                }
+            }
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; margin-top:12px;">
+            <button type="button" class="da-btn da-btn-text" @onclick="Hide">Cancel</button>
+        </div>
+    </div>
+</div>
+}
+
+<style>
+    .ssp-row {
+        display: flex; align-items: center; gap: 12px;
+        background: #12121f; border: 1px solid #2a2a4a; border-radius: 8px;
+        padding: 10px 14px; margin: 6px 0; cursor: pointer;
+        transition: border-color 0.15s, background 0.15s;
+    }
+    .ssp-row:hover { background: #1a1a30; border-color: #5555aa; }
+</style>
+
+@code {
+    [Parameter] public EventCallback<DAPreset> OnPicked { get; set; }
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private sealed record Entry(DAPreset Preset, DAScenario? Scenario);
+
+    private bool _visible;
+    private string _search = "";
+    private ElementReference _searchInput;
+    private bool _focusSearch;
+
+    /// Read once on opening: every payload is parsed a single time, not on each keystroke.
+    private List<Entry> _entries = new();
+
+    public void Show()
+    {
+        _entries = DAService.Presets
+            .Where(p => p.Kind == DAPresetKind.Scenario)
+            .Select(p => new Entry(p, p.ToScenario()))
+            .ToList();
+        _search = "";
+        _visible = true;
+        _focusSearch = true;
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusSearch || !_visible) return;
+        _focusSearch = false;
+        try { await _searchInput.FocusAsync(); }
+        catch (InvalidOperationException) { /* not rendered yet */ }
+    }
+
+    async Task Hide()
+    {
+        _visible = false;
+        StateHasChanged();
+        await OnClosed.InvokeAsync();
+    }
+
+    IEnumerable<Entry> Filtered()
+    {
+        if (string.IsNullOrWhiteSpace(_search)) return _entries;
+        var term = _search.Trim();
+        return _entries.Where(e =>
+            e.Preset.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            e.Preset.Category.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            e.Scenario?.Items.Any(i => i.Name.Contains(term, StringComparison.OrdinalIgnoreCase)) == true);
+    }
+
+    static string Summary(DAScenario? scenario)
+    {
+        if (scenario == null) return "This saved scenario cannot be read.";
+        if (scenario.Items.Count == 0) return "No item";
+        return $"{scenario.Items.Count} item(s): {string.Join(", ", scenario.Items.Select(i => i.Name))}";
+    }
+
+    async Task Pick(DAPreset preset)
+    {
+        await OnPicked.InvokeAsync(preset);
+        await Hide();
+    }
+}

@@ -25,6 +25,35 @@ namespace DiceAudio
     /// </summary>
     public enum DASceneMode { Linear, Contextual }
 
+    /// <summary>The links scene layers make between scenes.</summary>
+    public static class DASceneReferences
+    {
+        /// <summary>The scenes this scene plays as layers, directly.</summary>
+        public static IEnumerable<Guid> IncludedSceneIds(DAScene scene) =>
+            scene.Layers.Where(l => l.IsScene && l.SceneId != null).Select(l => l.SceneId!.Value);
+
+        /// <summary>
+        /// Whether playing <paramref name="candidate"/> as a layer of
+        /// <paramref name="parent"/> would put a scene inside itself: the candidate
+        /// is the parent, or includes it, directly or through other scenes.
+        /// </summary>
+        public static bool WouldNestInItself(DAScene parent, DAScene candidate, Func<Guid, DAScene?> find)
+        {
+            var seen = new HashSet<Guid>();
+            var pending = new Stack<DAScene>();
+            pending.Push(candidate);
+            while (pending.Count > 0)
+            {
+                var scene = pending.Pop();
+                if (scene.Id == parent.Id) return true;
+                if (!seen.Add(scene.Id)) continue;
+                foreach (var id in IncludedSceneIds(scene))
+                    if (find(id) is { } included) pending.Push(included);
+            }
+            return false;
+        }
+    }
+
     public class DAScene
     {
         public Guid Id { get; set; } = Guid.NewGuid();
@@ -78,9 +107,22 @@ namespace DiceAudio
         public Guid LayerId { get; set; }
         public bool Active { get; set; } = false;
         public double Volume { get; set; } = 1.0;
+
+        /// <summary>
+        /// Scene layers only: the step (linear sub-scene) or context (contextual
+        /// sub-scene) the sub-scene plays while this context is active. Null is the
+        /// sub-scene's own start: its first step, or its default context.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? SceneCueId { get; set; }
     }
 
-    public enum DALayerRole { Ambience, Music, SoundEffect }
+    /// <summary>
+    /// What a layer plays. Scene — another scene played whole inside this one, as
+    /// a single layer: the parent starts, stops and fades it, and picks which of
+    /// its steps or contexts it plays (see <see cref="DASceneLayer.SceneId"/>).
+    /// </summary>
+    public enum DALayerRole { Ambience, Music, SoundEffect, Scene }
 
     public class DASceneLayer
     {
@@ -97,6 +139,18 @@ namespace DiceAudio
         public double RandomMaxSeconds { get; set; } = 120;
         /// <summary>Play once immediately when the random loop starts, then wait.</summary>
         public bool FireImmediatelyOnStart { get; set; } = false;
+
+        /// <summary>
+        /// Scene layers only: the scene this layer plays, a catalogue scene or a
+        /// group-local scene, looked up by id (see <see cref="DiceAudioService.FindScene"/>).
+        /// A reference rather than a copy, so editing that scene updates every scene
+        /// that includes it. <see cref="Audio"/> is unused for such a layer.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? SceneId { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool IsScene => Role == DALayerRole.Scene;
     }
 
     /// <summary>What moves a linear scene from one step to the next.</summary>
@@ -149,6 +203,8 @@ namespace DiceAudio
         SetVolume,       // ramp to TargetVolume over DurationSeconds
         StartRandom,     // start the layer's random one-shot loop
         StopRandom,      // cancel the layer's random one-shot loop
+        SceneCue,        // scene layer: move the playing sub-scene to SceneCueId (null = its next step/context)
+        JumpToStep,      // linear scene: go back to TargetStepId, which is how a scene loops
     }
 
     public class DASceneCommand
@@ -184,5 +240,26 @@ namespace DiceAudio
         /// Only meaningful for StartLayer and FadeInLayer.
         /// </summary>
         public bool? Loop { get; set; }
+
+        /// <summary>
+        /// Scene layers: the sub-scene's step or context this command plays. For
+        /// StartLayer and FadeInLayer, null is the sub-scene's own start (its first
+        /// step, or its default context); for SceneCue, null is its next one.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? SceneCueId { get; set; }
+
+        /// <summary>JumpToStep: the step of this scene to go back to.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? TargetStepId { get; set; }
+
+        /// <summary>
+        /// JumpToStep: how many times the jump happens before it is skipped and the
+        /// step carries on as if it were not there. 0 jumps every time, for a loop
+        /// that lasts until the user moves on or stops the scene. Counted from the
+        /// moment the scene starts.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int RepeatCount { get; set; }
     }
 }

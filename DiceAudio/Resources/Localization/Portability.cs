@@ -242,6 +242,7 @@ namespace DiceAudio.Resources.Localization
         public const string DetailFrom = "from \"{0}\"";
         public const string DetailScenePreset = "Scene preset";
         public const string DetailItemPreset = "Scenario item preset";
+        public const string DetailScenarioPreset = "Scenario saved to the catalogue";
         public const string DetailTagCategory = "{0} tag";
         public const string DetailTagNoCategory = "tag in no category";
 

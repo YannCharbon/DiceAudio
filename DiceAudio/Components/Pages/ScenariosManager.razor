@@ -194,11 +194,21 @@ else
                              OnItemMovedOut="StateHasChanged" />
         }
 
-        <div style="padding:10px;">
+        <div class="da-irow da-irow-wrap" style="padding:10px; gap:10px;">
             <button type="button" class="da-btn da-btn-fill" @onclick="AddScenario">
                 <DaIcon Name="add" Size="16" />
                 Add scenario
             </button>
+
+            @if (DAService.Presets.Any(p => p.Kind == DAPresetKind.Scenario))
+            {
+                <button type="button" class="da-btn da-btn-out"
+                        title="Add a copy of a scenario saved to the catalogue"
+                        @onclick="() => _savedScenarioPicker?.Show()">
+                    <DaIcon Name="auto-stories" Size="16" />
+                    Add from catalogue…
+                </button>
+            }
         </div>
     </div>
 
@@ -335,6 +345,8 @@ else
 
     <SceneEditor @ref="_sceneEditor" Group="_group" OnClose="OnLocalSceneEditorClosed" />
     <ScenePicker @ref="_scenePicker" OnPicked="CopySceneFromCatalogue" OnClosed="StateHasChanged" />
+    <SavedScenarioPicker @ref="_savedScenarioPicker" OnPicked="AddSavedScenario" OnClosed="StateHasChanged" />
+    <DaConfirm @ref="_confirm" Destructive="true" />
 }
 
 @code {
@@ -350,6 +362,10 @@ else
 
     /// Whether the "From preset" popover of the local-scenes tab is showing.
     private bool _presetMenuOpen;
+
+    private SavedScenarioPicker? _savedScenarioPicker;
+
+    private DaConfirm? _confirm;
 
     private ScenarioGroupSettings? _groupSettings;
     private SceneEditor? _sceneEditor;
@@ -382,6 +398,22 @@ else
     void AddScenario()
     {
         _group?.Scenarios.Add(new DAScenario());
+        DAService.RequestScenarioGroupsSave();
+        StateHasChanged();
+    }
+
+    /// <summary>Adds an independent copy of a scenario saved to the catalogue, with fresh ids.</summary>
+    void AddSavedScenario(DAPreset preset)
+    {
+        var scenario = preset.ToScenario();
+        if (scenario == null || _group == null)
+        {
+            Notifications.Show("Scenario not added",
+                               $"The saved scenario “{preset.Name}” cannot be read. You can delete it from the catalogue.",
+                               PopupNotificationService.Type.FAILURE, 5000);
+            return;
+        }
+        _group.Scenarios.Add(scenario);
         DAService.RequestScenarioGroupsSave();
         StateHasChanged();
     }
@@ -507,9 +539,22 @@ else
     /// content: each gets its own embedded copy, exactly as if the scene had been
     /// built inside the item.
     /// </summary>
-    void DeleteLocalScene(DAScene scene)
+    async Task DeleteLocalScene(DAScene scene)
     {
         if (_group == null) return;
+
+        // A scene other scenes play as a layer leaves those layers silent: say so first.
+        var including = DAService.ScenesIncluding(scene.Id);
+        if (including.Count > 0 && _confirm != null)
+        {
+            string names = string.Join(", ", including.Select(u => $"“{u.Name}”"));
+            bool confirmed = await _confirm.AskAsync(
+                "Delete this scene?",
+                $"“{scene.Name}” is played as a layer by {including.Count} other scene(s): {names}. " +
+                "Those layers will stay silent until you choose another scene for them. This cannot be undone.",
+                "Delete", "Cancel");
+            if (!confirmed) return;
+        }
 
         foreach (var item in _group.ItemsUsingLocalScene(scene).ToList())
         {

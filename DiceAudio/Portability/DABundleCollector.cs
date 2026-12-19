@@ -338,7 +338,44 @@ namespace DiceAudio.Portability
 
             private void PullSceneAudio(DAScene scene, Referrer referrer)
             {
-                foreach (var layer in scene.Layers) PullUsage(layer.Audio, referrer);
+                foreach (var layer in scene.Layers)
+                {
+                    // A scene layer plays another scene, not an audio item: that
+                    // scene travels too, once the bundle knows which groups it holds.
+                    if (layer.IsScene)
+                    {
+                        if (layer.SceneId is Guid id) _sceneRefs.Add(id);
+                        continue;
+                    }
+                    PullUsage(layer.Audio, referrer);
+                }
+            }
+
+            /// <summary>Scenes played as layers by the scenes of the bundle, still to bring in.</summary>
+            private readonly List<Guid> _sceneRefs = new();
+
+            /// <summary>
+            /// Brings in the scenes that scene layers play: a catalogue scene as a
+            /// scene, a local scene as a record unless its whole group is in the
+            /// bundle. Done last, so a group added after the scene that refers to
+            /// one of its local scenes is seen. A scene that no longer exists is
+            /// left out: the layer stays silent, as it already is here.
+            /// </summary>
+            private void PullIncludedScenes()
+            {
+                // The list grows while it is read: an included scene may include others.
+                for (int i = 0; i < _sceneRefs.Count; i++)
+                {
+                    var id = _sceneRefs[i];
+                    if (_c._library.Scenes.FirstOrDefault(s => s.Id == id) is { } scene)
+                    {
+                        AddScene(scene);
+                        continue;
+                    }
+                    var group = _c._library.ScenarioGroups.FirstOrDefault(g => g.LocalScenes.Any(s => s.Id == id));
+                    if (group == null || _groups.Contains(group.Id)) continue;
+                    AddLocalSceneRecord(group, group.LocalScenes.First(s => s.Id == id));
+                }
             }
 
             // Scenes
@@ -452,6 +489,19 @@ namespace DiceAudio.Portability
                         foreach (var criteria in item.RandomPlayCriterias)
                             foreach (var tag in criteria.TagNames) PullTag(tag);
                     }
+                    else if (preset.Kind == DAPresetKind.Scenario)
+                    {
+                        var scenario = JsonSerializer.Deserialize<DAScenario>(preset.PayloadJson);
+                        if (scenario == null) return;
+                        foreach (var item in scenario.Items)
+                        {
+                            foreach (var u in item.PlaylistTracks) PullUsage(u, referrer);
+                            foreach (var u in item.SoundEffects) PullUsage(u, referrer);
+                            if (item.Scene != null) PullSceneAudio(item.Scene, referrer);
+                            foreach (var criteria in item.RandomPlayCriterias)
+                                foreach (var tag in criteria.TagNames) PullTag(tag);
+                        }
+                    }
                     else if (JsonSerializer.Deserialize<DAScene>(preset.PayloadJson) is { } scene)
                     {
                         PullSceneAudio(scene, referrer);
@@ -467,6 +517,8 @@ namespace DiceAudio.Portability
 
             public DABundle Finish()
             {
+                PullIncludedScenes();
+
                 foreach (var folder in _c._library.Folders.Where(f => _folders.Contains(f.Id)))
                 {
                     var chain = _c.Ancestry(folder);
